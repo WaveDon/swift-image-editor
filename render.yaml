@@ -1,0 +1,8 @@
+
+services:
+  - type: web
+    name: swift-image-editor
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    
