@@ -149,65 +149,100 @@ TIME_PATTERN = re.compile(
     re.IGNORECASE
 )
 
+
 def detect_dates(text):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     results = []
     seen = set()
+
+    date_pattern = re.compile(
+        r"\b(?:"
+        r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}"
+        r"|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
+        r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
+        r"[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?"
+        r"(?:,?\s+\d{2,4})?"
+        r"|\d{1,2}(?:st|nd|rd|th)?\s+"
+        r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
+        r"[a-z]*(?:,?\s+\d{2,4})?"
+        r")\b",
+        re.IGNORECASE
+    )
+
+    time_pattern = re.compile(
+        r"(?<!\d)(?:"
+        r"(?:[01]?\d|2[0-3]):[0-5]\d"
+        r"(?::[0-5]\d)?(?:\s*[AP]\.?M\.?)?"
+        r"|(?:1[0-2]|0?[1-9])\s*[AP]\.?M\.?"
+        r")(?!\w)",
+        re.IGNORECASE
+    )
 
     settings = {
         "STRICT_PARSING": False,
         "PREFER_LOCALE_DATE_ORDER": True
     }
 
-    # Check individual lines and neighbouring lines
     candidates = list(lines)
 
-    for i in range(len(lines) - 1):
-        candidates.append(lines[i] + " " + lines[i + 1])
+    for i in range(len(lines)):
+        for j in range(i + 1, min(i + 3, len(lines))):
+            candidates.append(" ".join(lines[i:j + 1]))
 
     for original in candidates:
-        if not DATE_PATTERN.search(original):
+        date_matches = list(date_pattern.finditer(original))
+        time_matches = list(time_pattern.finditer(original))
+
+        if not date_matches or not time_matches:
             continue
 
-        if not TIME_PATTERN.search(original):
-            continue
+        for date_match in date_matches:
+            for time_match in time_matches:
+                date_text = date_match.group()
+                time_text = time_match.group()
 
-        parsed_dmy = dateparser.parse(
-            original,
-            settings={**settings, "DATE_ORDER": "DMY"}
-        )
+                combined = date_text + " " + time_text
 
-        parsed_mdy = dateparser.parse(
-            original,
-            settings={**settings, "DATE_ORDER": "MDY"}
-        )
+                parsed_values = []
 
-        if not parsed_dmy and not parsed_mdy:
-            continue
+                for order in ("DMY", "MDY", "YMD"):
+                    parsed = dateparser.parse(
+                        combined,
+                        settings={
+                            **settings,
+                            "DATE_ORDER": order
+                        }
+                    )
 
-        ambiguous = (
-            parsed_dmy is not None
-            and parsed_mdy is not None
-            and parsed_dmy != parsed_mdy
-        )
+                    if parsed is not None:
+                        parsed_values.append(parsed)
 
-        parsed = parsed_dmy or parsed_mdy
+                if not parsed_values:
+                    continue
 
-        key = original.lower()
+                unique_values = list(dict.fromkeys(parsed_values))
+                ambiguous = len(unique_values) > 1
+                parsed = unique_values[0]
 
-        if key in seen:
-            continue
+                key = (
+                    date_text.lower(),
+                    time_text.lower(),
+                    parsed.strftime("%Y-%m-%d %H:%M:%S")
+                )
 
-        seen.add(key)
+                if key in seen:
+                    continue
 
-        results.append({
-            "original": original,
-            "parsed": parsed.strftime("%Y-%m-%d %H:%M:%S"),
-            "ambiguous": ambiguous
-        })
+                seen.add(key)
+
+                results.append({
+                    "original": combined,
+                    "parsed": parsed.strftime("%Y-%m-%d %H:%M:%S"),
+                    "ambiguous": ambiguous
+                })
 
     return results
-
+    
 
 @app.route("/", methods=["GET"])
 def home():
