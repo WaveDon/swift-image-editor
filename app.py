@@ -1,6 +1,6 @@
 
 from flask import Flask, request, jsonify, render_template_string
-from PIL import Image
+from PIL import Image, ImageOps, ImageEnhance, ImageFilter
 import pytesseract
 import dateparser
 import re
@@ -148,9 +148,26 @@ TIME_PATTERN = re.compile(
     r"\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?\b",
     re.IGNORECASE
 )
+def prepare_image(image):
+    # Enlarge the image to make small text easier to read.
+    width, height = image.size
+    image = image.resize(
+        (width * 2, height * 2),
+        Image.Resampling.LANCZOS
+    )
 
+    # Convert to grayscale.
+    image = ImageOps.grayscale(image)
 
+    # Improve contrast.
+    image = ImageOps.autocontrast(image)
+    image = ImageEnhance.Contrast(image).enhance(1.8)
 
+    # Sharpen the text.
+    image = image.filter(ImageFilter.SHARPEN)
+
+    return image
+    
 def detect_dates(text):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     results = []
@@ -290,6 +307,7 @@ def detect():
         image = Image.open(io.BytesIO(file.read()))
         image.load()
 
+        image = prepare_image(image)
         text = pytesseract.image_to_string(image)
         results = detect_dates(text)
 
