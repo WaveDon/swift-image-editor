@@ -62,6 +62,7 @@ PAGE = """
 </html>
 """
 
+
 RESULT_PAGE = """
 <!DOCTYPE html>
 <html>
@@ -88,18 +89,28 @@ RESULT_PAGE = """
             border-radius: 8px;
             overflow-wrap: anywhere;
         }
+        pre {
+            background: #f5f5f5;
+            padding: 12px;
+            border-radius: 8px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
         a { color: #246bfe; }
     </style>
 </head>
 <body>
 <div class="box">
     <h2>Scan Results</h2>
+
     {% if results %}
         <p>Possible date and time matches:</p>
+
         {% for item in results %}
             <div class="result">
                 <p><strong>Original text:</strong></p>
                 <p>{{ item.original }}</p>
+
                 {% if item.ambiguous %}
                     <p><strong>Interpretation:</strong>
                     Ambiguous date format. Please confirm.</p>
@@ -112,11 +123,16 @@ RESULT_PAGE = """
     {% else %}
         <p>No confident date and time match found.</p>
     {% endif %}
+
+    <h3>Raw text detected by Swift:</h3>
+    <pre>{{ raw_text }}</pre>
+
     <a href="/">Scan another image</a>
 </div>
 </body>
 </html>
 """
+
 
 DATE_PATTERN = re.compile(
     r"\b(?:"
@@ -216,8 +232,9 @@ def detect():
         results = detect_dates(text)
 
         return render_template_string(
-            RESULT_PAGE,
-            results=results
+    RESULT_PAGE,
+    results=results,
+    raw_text=text
         )
 
     except Exception:
