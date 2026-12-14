@@ -150,6 +150,7 @@ TIME_PATTERN = re.compile(
 )
 
 
+
 def detect_dates(text):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     results = []
@@ -183,65 +184,91 @@ def detect_dates(text):
         "PREFER_LOCALE_DATE_ORDER": True
     }
 
-    candidates = list(lines)
+    def add_match(date_text, time_text):
+        combined = date_text + " " + time_text
+        parsed_values = []
 
-    for i in range(len(lines)):
-        for j in range(i + 1, min(i + 3, len(lines))):
-            candidates.append(" ".join(lines[i:j + 1]))
+        for order in ("DMY", "MDY", "YMD"):
+            parsed = dateparser.parse(
+                combined,
+                settings={
+                    **settings,
+                    "DATE_ORDER": order
+                }
+            )
 
-    for original in candidates:
-        date_matches = list(date_pattern.finditer(original))
-        time_matches = list(time_pattern.finditer(original))
+            if parsed is not None:
+                parsed_values.append(parsed)
 
-        if not date_matches or not time_matches:
-            continue
+        if not parsed_values:
+            return
 
-        for date_match in date_matches:
-            for time_match in time_matches:
-                date_text = date_match.group()
-                time_text = time_match.group()
+        unique_values = list(dict.fromkeys(parsed_values))
+        ambiguous = len(unique_values) > 1
+        parsed = unique_values[0]
 
-                combined = date_text + " " + time_text
+        key = (
+            date_text.lower(),
+            time_text.lower(),
+            parsed.strftime("%Y-%m-%d %H:%M:%S")
+        )
 
-                parsed_values = []
+        if key in seen:
+            return
 
-                for order in ("DMY", "MDY", "YMD"):
-                    parsed = dateparser.parse(
-                        combined,
-                        settings={
-                            **settings,
-                            "DATE_ORDER": order
-                        }
+        seen.add(key)
+
+        results.append({
+            "original": combined,
+            "parsed": parsed.strftime("%Y-%m-%d %H:%M:%S"),
+            "ambiguous": ambiguous
+        })
+
+    for i, line in enumerate(lines):
+        dates = list(date_pattern.finditer(line))
+        times = list(time_pattern.finditer(line))
+
+        # First priority: date and time on the same line.
+        if dates and times:
+            for date_match in dates:
+                nearest_time = min(
+                    times,
+                    key=lambda match: abs(
+                        match.start() - date_match.end()
                     )
-
-                    if parsed is not None:
-                        parsed_values.append(parsed)
-
-                if not parsed_values:
-                    continue
-
-                unique_values = list(dict.fromkeys(parsed_values))
-                ambiguous = len(unique_values) > 1
-                parsed = unique_values[0]
-
-                key = (
-                    date_text.lower(),
-                    time_text.lower(),
-                    parsed.strftime("%Y-%m-%d %H:%M:%S")
                 )
 
-                if key in seen:
-                    continue
+                add_match(
+                    date_match.group(),
+                    nearest_time.group()
+                )
 
-                seen.add(key)
+            continue
 
-                results.append({
-                    "original": combined,
-                    "parsed": parsed.strftime("%Y-%m-%d %H:%M:%S"),
-                    "ambiguous": ambiguous
-                })
+        # Second priority: date and time on immediately
+        # neighbouring lines, in either order.
+        if i + 1 < len(lines):
+            next_line = lines[i + 1]
+
+            next_dates = list(date_pattern.finditer(next_line))
+            next_times = list(time_pattern.finditer(next_line))
+
+            if dates and len(dates) == 1 and not times:
+                if len(next_times) == 1 and not next_dates:
+                    add_match(
+                        dates[0].group(),
+                        next_times[0].group()
+                    )
+
+            elif times and len(times) == 1 and not dates:
+                if len(next_dates) == 1 and not next_times:
+                    add_match(
+                        next_dates[0].group(),
+                        times[0].group()
+                    )
 
     return results
+    
     
 
 @app.route("/", methods=["GET"])
