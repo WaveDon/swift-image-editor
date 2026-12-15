@@ -148,31 +148,48 @@ TIME_PATTERN = re.compile(
     r"\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?\b",
     re.IGNORECASE
 )
+
 def prepare_image(image):
-    # Enlarge the image.
+    # Enlarge the original image.
     width, height = image.size
-    image = image.resize(
+    enlarged = image.resize(
         (width * 2, height * 2),
         Image.Resampling.LANCZOS
     )
 
-    # Convert to grayscale.
-    image = ImageOps.grayscale(image)
+    # Create a grayscale version.
+    gray = ImageOps.grayscale(enlarged)
 
-    # Create a local background reference.
-    background = image.filter(
-        ImageFilter.GaussianBlur(radius=15)
+    # Improve contrast.
+    enhanced = ImageOps.autocontrast(gray)
+    high_contrast = ImageEnhance.Contrast(enhanced).enhance(2.0)
+
+    # Sharpen the text.
+    sharpened = high_contrast.filter(
+        ImageFilter.UnsharpMask(
+            radius=2,
+            percent=150,
+            threshold=3
+        )
     )
 
-    # Compare image with its local background.
-    difference = ImageChops.subtract(background, image)
-
-    # Convert the difference into black and white.
-    result = difference.point(
-        lambda pixel: 0 if pixel > 10 else 255
+    # Create a black-and-white version.
+    threshold = sharpened.point(
+        lambda pixel: 0 if pixel < 160 else 255
     )
 
-    return result
+    # Create an inverted version.
+    inverted = ImageOps.invert(threshold)
+
+    return [
+        gray,
+        enhanced,
+        high_contrast,
+        sharpened,
+        threshold,
+        inverted
+    ]
+    
     
 def detect_dates(text):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -299,6 +316,7 @@ def home():
     return PAGE
 
 
+
 @app.route("/detect", methods=["POST"])
 def detect():
     if "image" not in request.files:
@@ -310,24 +328,39 @@ def detect():
         return jsonify({"error": "Please select an image"}), 400
 
     try:
-        image = Image.open(io.BytesIO(file.read()))
-        image.load()
+        original_image = Image.open(io.BytesIO(file.read()))
+        original_image.load()
 
-        image = prepare_image(image)
-        text = pytesseract.image_to_string(image)
-        results = detect_dates(text)
+        image_versions = prepare_image(original_image)
+
+        all_text = []
+
+        for index, version in enumerate(image_versions):
+            config = "--psm 11"
+            text = pytesseract.image_to_string(
+                version,
+                config=config
+            )
+
+            if text.strip():
+                all_text.append(
+                    f"--- OCR VERSION {index + 1} ---\n{text.strip()}"
+                )
+
+        combined_text = "\n\n".join(all_text)
+        results = detect_dates(combined_text)
 
         return render_template_string(
-    RESULT_PAGE,
-    results=results,
-    raw_text=text
+            RESULT_PAGE,
+            results=results,
+            raw_text=combined_text
         )
 
     except Exception:
         return jsonify({
             "error": "Could not process this image"
         }), 400
-
+        
 
 if __name__ == "__main__":
     app.run(
