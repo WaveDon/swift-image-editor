@@ -305,6 +305,34 @@ def detect():
         }), 400
 
 
+@app.route("/api/detect", methods=["POST"])
+def api_detect():
+    if "image" not in request.files:
+        return jsonify({"error": "Please upload an image"}), 400
+
+    file = request.files["image"]
+
+    if not file.filename:
+        return jsonify({"error": "Please select an image"}), 400
+
+    try:
+        image = Image.open(io.BytesIO(file.read()))
+        image.load()
+
+        text = pytesseract.image_to_string(image)
+        results = detect_dates(text)
+
+        return jsonify({
+            "success": True,
+            "results": results,
+            "raw_text": text
+        })
+
+    except Exception:
+        return jsonify({
+            "error": "Could not process this image"
+        }), 400
+    
 if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
